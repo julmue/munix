@@ -11,11 +11,15 @@ common common-extensions
     DeriveAnyClass
     DerivingVia
     DuplicateRecordFields
-    FunctionalDependencies
     NoFieldSelectors
-    OverloadedRecordDot
+    OverloadedLabels
     OverloadedStrings
     StrictData
+    StandaloneKindSignatures
+    FunctionalDependencies
+    DataKinds
+    TypeFamilies
+
 
 common common-options
   ghc-options: -Wall -Wcompat -Wredundant-constraints
@@ -23,6 +27,9 @@ common common-options
       base >=4.20 && <5
     , relude 
     , text
+    , containers
+    , optics
+    , optics-core
   mixins:
       base hiding (Prelude)
     , relude (Relude as Prelude)
@@ -30,7 +37,9 @@ common common-options
 library
   import: common-extensions, common-options
   hs-source-dirs: src
-  exposed-modules: Munux
+  exposed-modules: 
+    Munux
+    Munux.Kernel
 
 executable munux
   import: common-extensions, common-options
