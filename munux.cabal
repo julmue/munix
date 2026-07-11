@@ -1,0 +1,42 @@
+cabal-version: 3.4
+name: munux
+version: 0.1.0.0
+synopsis: A model of Linux, built in Haskell
+build-type: Simple
+
+-- Language + Extenions shared by every stanza
+common common-extensions
+  default-language: GHC2024
+  default-extensions:
+    DeriveAnyClass
+    DerivingVia
+    DuplicateRecordFields
+    FunctionalDependencies
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+    StrictData
+
+common common-options
+  ghc-options: -Wall -Wcompat -Wredundant-constraints
+  build-depends:
+      base >=4.20 && <5
+    , relude 
+    , text
+  mixins:
+      base hiding (Prelude)
+    , relude (Relude as Prelude)
+
+library
+  import: common-extensions, common-options
+  hs-source-dirs: src
+  exposed-modules: Munux
+
+executable munux
+  import: common-extensions, common-options
+  hs-source-dirs: app
+  main-is: Main.hs
+  build-depends: munux
+
+
+

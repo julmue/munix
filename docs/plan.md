@@ -179,8 +179,15 @@ executable munux
 ### Step 0.4 — Write `cabal.project`
 
 ```
-packages: .
+packages:
+  .
 ```
+
+Write it on two lines like this, **not** as `packages: .`. Both are valid
+cabal, but haskell-flake parses `cabal.project` with its own limited parser to
+auto-discover packages, and that parser requires `packages:` followed by a
+newline and then indented entries (see haskell-flake #307). The one-line form
+fails `nix flake check` with `expected string 'packages:\n'`.
 
 - [ ] done.
 
