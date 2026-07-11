@@ -286,10 +286,11 @@ data Kernel = Kernel
 ```
 
 Hints:
-- `Text`, `Map`, `Set` come from relude already; add `bytestring` to
-  `build-depends` for `ByteString` (relude re-exports `Text`/`Map`, not
-  `ByteString`). `containers`/`text` are pulled in transitively by relude, but
-  list any package you import directly.
+- `Text`, `Map`, `Set` come from relude already. relude also re-exports the
+  `ByteString` *type*, but still list `bytestring` in `build-depends` — you
+  import its functions directly, so it must be a direct dependency.
+  `containers`/`text` are pulled in transitively by relude, but list any package
+  you import directly.
 - Keep it deliberately naive: a flat `Map Path Ino` instead of a real directory
   tree. You'll upgrade it when directories earn their place (D6, Phase A).
 - `emptyKernel :: Kernel` and maybe a `bootKernel :: Kernel` that seeds a couple
@@ -319,7 +320,7 @@ fit for small OS state spaces). Add to `munux.cabal`:
 
 ```cabal
 test-suite munux-test
-  import:         shared
+  import:         common-extensions, common-options
   type:           exitcode-stdio-1.0
   hs-source-dirs: test
   main-is:        Main.hs
@@ -335,6 +336,19 @@ space — e.g. small paths, short `ByteString`s):
 deriving stock instance Generic Path
 instance Monad m => Serial m Path      -- generic default
 ```
+
+> **Gotcha:** smallcheck only ships `Serial` instances for base types (lists,
+> `Char`, `Int`, …) — **not** `Text` or `ByteString`, and relude doesn't add
+> them. So the generic default above won't resolve until you hand-write those
+> yourself, e.g. bound them small:
+>
+> ```haskell
+> instance Monad m => Serial m Text where
+>   series = T.pack . take 3 <$> series
+> ```
+>
+> Do the same for `ByteString`. This is the first thing you'll hit at
+> Checkpoint 1.
 
 Write properties (in hspec, via `Test.Hspec.SmallCheck`'s `property`):
 - `readFile' p (createFile p bs k)` yields `Right bs`.

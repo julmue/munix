@@ -36,7 +36,9 @@ data Syscall a where
   Close :: Fd   -> Syscall ()
 
 -- programs are pure data: a tree of syscalls + continuations
-type Program = Program Syscall   -- operational's Program
+-- (`Program` here is operational's; partially applying it to Syscall gives
+--  our program type — see plan.md M2 for the concrete `type Prog a = ...`.)
+type Prog = Program Syscall   -- Program Syscall :: Type -> Type
 ```
 
 **Why:**
@@ -61,7 +63,8 @@ since class-based programs can be reified to data later.
 
 ## Tooling baseline (agreed)
 
-- **GHC** 9.10 or 9.12 (whichever the nixpkgs pin has clean HLS for).
+- **GHC** 9.10.3 (nixpkgs default → prebuilt HLS/ormolu/hlint; pinned
+  explicitly as `pkgs.haskell.packages.ghc910` in the flake, D3).
 - **Language edition** `GHC2024` (the "Haskell 2024" extension bundle).
 - **`StrictData`** as a default extension (strict fields everywhere).
 - **`-Wall -Wcompat`**, plus `BangPatterns` for local strictness.
@@ -191,8 +194,10 @@ stanza (full list in plan.md M0). Deliberate choices:
   use dot access. (plan.md milestones still show prefixed names for readability;
   either style is fine.)
 - **Enabled but not yet needed:** `TemplateHaskell`, `TypeData`, `TypeFamilies`,
-  `OverloadedLabels`. Nothing in M0–M10 uses them; they cost compile time and
-  give harder type errors now. Safe to remove until a milestone earns them.
+  `OverloadedLabels`, `DeriveAnyClass`, `DerivingVia`, `FunctionalDependencies`.
+  Nothing in M0–M10 uses them; they cost compile time and give harder type
+  errors now. (`FunctionalDependencies` is only relevant to the *rejected*
+  mtl-class approach from D2.) Safe to remove until a milestone earns them.
 
 **Applies from:** M0 (relude/text/extension baseline in the cabal), M1
 (smallcheck test-suite), M8/M9/M10 (optparse-applicative). Reflected throughout

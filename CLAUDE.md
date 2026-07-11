@@ -28,10 +28,10 @@ monad** over it (`operational`'s `Program`). One program → many interpreters
 (pure for tests, IO for the sim, tracing for a free `strace`). mtl was
 considered and kept only as a fallback.
 
-## Toolchain (D3)
+## Toolchain (D3 + tooling baseline)
 
-- **Nix flake** via `haskell-flake` + `flake-parts`. `nix develop` = dev shell;
-  `nix build`/`nix run .` build & run.
+- **Nix flake** via `haskell-flake` + `flake-parts` (D3). `nix develop` = dev
+  shell; `nix build`/`nix run .` build & run.
 - **GHC 9.10.3** (nixpkgs default → prebuilt HLS/ormolu/hlint), **`GHC2024`**
   language edition, **`StrictData`** + **`OverloadedStrings`** project-wide,
   `-Wall -Wcompat`.
@@ -47,7 +47,7 @@ considered and kept only as a fallback.
 - `docs/decisions.md` — architecture decision log (read before revisiting any).
 - `docs/plan.md` — the guided build plan, Milestone 0 → 10 + extension menu.
 - `src/` — the library (pure core + interpreters). `app/` — the sim executable.
-  `test/` — hspec/QuickCheck. (Created by the user as milestones proceed.)
+  `test/` — hspec/smallcheck. (Created by the user as milestones proceed.)
 
 ## Where the build is
 
