@@ -16,7 +16,7 @@
       perSystem =
         { self', pkgs, ... }:
         {
-          # haskell-flake auto-discovers ./munux.cabal and builds it.
+          # haskell-flake auto-discovers ./munix.cabal and builds it.
           haskellProjects.default = {
             basePackages = pkgs.haskell.packages.ghc910;
 
@@ -33,7 +33,7 @@
             };
           };
 
-          packages.default = self'.packages.munux;
+          packages.default = self'.packages.munix;
         };
 
     };

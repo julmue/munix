@@ -1,5 +1,5 @@
 -- Orphan Serial instances live here on purpose: the library must not depend on
--- smallcheck (test machinery must not leak into Munux.Kernel), so we enumerate
+-- smallcheck (test machinery must not leak into Munix.Kernel), so we enumerate
 -- its exported types from the test suite instead.
 {-# OPTIONS_GHC -Wno-orphans #-}
 
@@ -7,7 +7,7 @@ module Main (main) where
 
 import Data.ByteString.Char8 qualified as BS
 import Data.Text qualified as T
-import Munux.Kernel
+import Munix.Kernel
 import Test.Hspec (Spec, describe, hspec, it)
 import Test.Hspec.SmallCheck (property)
 import Test.SmallCheck (changeDepth)
@@ -35,7 +35,7 @@ main :: IO ()
 main = hspec spec
 
 spec :: Spec
-spec = describe "Munux.Kernel filesystem syscalls" $ do
+spec = describe "Munix.Kernel filesystem syscalls" $ do
   describe "mxCreateFile / mxReadFile" $ do
     it "reads back exactly what was just created" $
       property $

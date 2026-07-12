@@ -1,4 +1,4 @@
-module Munux.Kernel where
+module Munix.Kernel where
 
 import Data.Map qualified as Map
 import Optics.Core
@@ -100,37 +100,37 @@ bootKernel = case createFiles emptyKernel initialFiles of
   where
     initialFiles :: [(Path, ByteString)]
     initialFiles =
-      [ (Path ["etc", "hostname"], "munux\n"),
+      [ (Path ["etc", "hostname"], "munix\n"),
         ( Path ["etc", "os-release"],
-          "NAME=\"munux\"\n"
+          "NAME=\"munix\"\n"
             <> "VERSION=\"0.1\"\n"
-            <> "ID=munux\n"
-            <> "PRETTY_NAME=\"munux 0.1\"\n"
-            <> "HOME_URL=\"https://example.invalid/munux\"\n"
+            <> "ID=munix\n"
+            <> "PRETTY_NAME=\"munix 0.1\"\n"
+            <> "HOME_URL=\"https://example.invalid/munix\"\n"
         ),
         ( Path ["etc", "hosts"],
           "127.0.0.1\tlocalhost\n"
-            <> "127.0.1.1\tmunux\n"
+            <> "127.0.1.1\tmunix\n"
             <> "::1\tlocalhost ip6-localhost ip6-loopback\n"
         ),
         ( Path ["etc", "passwd"],
           "root:x:0:0:root:/root:/bin/bash\n"
             <> "daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"
             <> "nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n"
-            <> "munux:x:1000:1000:munux:/home/munux:/bin/bash\n"
+            <> "munix:x:1000:1000:munix:/home/munix:/bin/bash\n"
         ),
         ( Path ["etc", "group"],
           "root:x:0:\n"
             <> "daemon:x:1:\n"
-            <> "sudo:x:27:munux\n"
+            <> "sudo:x:27:munix\n"
             <> "nogroup:x:65534:\n"
-            <> "munux:x:1000:\n"
+            <> "munix:x:1000:\n"
         ),
         ( Path ["etc", "shadow"],
           "root:!:19000:0:99999:7:::\n"
             <> "daemon:*:19000:0:99999:7:::\n"
             <> "nobody:*:19000:0:99999:7:::\n"
-            <> "munux:!:19000:0:99999:7:::\n"
+            <> "munix:!:19000:0:99999:7:::\n"
         ),
         ( Path ["etc", "fstab"],
           "# <file system> <mount point> <type> <options> <dump> <pass>\n"
@@ -146,9 +146,9 @@ bootKernel = case createFiles emptyKernel initialFiles of
             <> "/bin/bash\n"
         ),
         ( Path ["etc", "motd"],
-          "Welcome to munux.\n"
+          "Welcome to munix.\n"
         ),
         ( Path ["proc", "version"],
-          "Munux version 0.1 (munux@localhost) (GHC 9.10.3) #1\n"
+          "Munix version 0.1 (munix@localhost) (GHC 9.10.3) #1\n"
         )
       ]

@@ -1,4 +1,4 @@
-# CLAUDE.md — munux
+# CLAUDE.md — munix
 
 A model of Linux, built in Haskell. **This is a learning project.**
 

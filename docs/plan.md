@@ -1,6 +1,6 @@
-# munux — build plan
+# munix — build plan
 
-A guided, lego-style plan for building **munux**, a model of Linux in Haskell.
+A guided, lego-style plan for building **munix**, a model of Linux in Haskell.
 You implement every step yourself; this document tells you *what* to build,
 *why*, and *how to check it works*. Design rationale lives in
 [decisions.md](./decisions.md).
@@ -32,7 +32,7 @@ language edition, `StrictData`.
 ### Step 0.1 — Initialise the repo
 
 ```sh
-cd ~/repos/munux
+cd ~/repos/munix
 git init
 ```
 
@@ -49,7 +49,7 @@ Create `flake.nix`:
 
 ```nix
 {
-  description = "munux — a model of Linux, built in Haskell";
+  description = "munix — a model of Linux, built in Haskell";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -66,7 +66,7 @@ Create `flake.nix`:
       perSystem =
         { self', pkgs, ... }:
         {
-          # haskell-flake auto-discovers ./munux.cabal and builds it.
+          # haskell-flake auto-discovers ./munix.cabal and builds it.
           haskellProjects.default = {
             # GHC 9.10.3 = nixpkgs default, so HLS/ormolu/hlint are prebuilt
             # & cached. Supports the GHC2024 language edition.
@@ -79,7 +79,7 @@ Create `flake.nix`:
             };
           };
 
-          packages.default = self'.packages.munux;
+          packages.default = self'.packages.munix;
         };
     };
 }
@@ -95,14 +95,14 @@ Create `flake.nix`:
 
 - [ ] `flake.nix` written and understood.
 
-### Step 0.3 — Write `munux.cabal`
+### Step 0.3 — Write `munix.cabal`
 
 cabal is Haskell's build/package description. haskell-flake discovers this file
 automatically. This is where `GHC2024` and `StrictData` become project-wide.
 
 ```cabal
 cabal-version: 3.4
-name:          munux
+name:          munix
 version:       0.1.0.0
 synopsis:      A model of Linux, built in Haskell
 build-type:    Simple
@@ -142,13 +142,13 @@ common common-options
 library
   import:          common-extensions, common-options
   hs-source-dirs:  src
-  exposed-modules: Munux
+  exposed-modules: Munix
 
-executable munux
+executable munix
   import:         common-extensions, common-options
   hs-source-dirs: app
   main-is:        Main.hs
-  build-depends:  munux
+  build-depends:  munix
 ```
 
 **Why it's shaped this way:**
@@ -174,7 +174,7 @@ executable munux
   `PartialTypeSignatures` will warn on every `_` in a signature — expected.
 - Two `common` stanzas keep the noise in one place; every target imports both.
 
-- [ ] `munux.cabal` written.
+- [ ] `munix.cabal` written.
 
 ### Step 0.4 — Write `cabal.project`
 
@@ -193,15 +193,15 @@ fails `nix flake check` with `expected string 'packages:\n'`.
 
 ### Step 0.5 — Write the placeholder modules
 
-`src/Munux.hs`:
+`src/Munix.hs`:
 
 ```haskell
-module Munux (banner) where
+module Munix (banner) where
 
 -- relude is the implicit Prelude (via mixins), so `Text`/`putTextLn` are in
 -- scope with no import; the literal is Text thanks to OverloadedStrings.
 banner :: Text
-banner = "munux: nothing modeled yet — see docs/plan.md"
+banner = "munix: nothing modeled yet — see docs/plan.md"
 ```
 
 `app/Main.hs`:
@@ -209,7 +209,7 @@ banner = "munux: nothing modeled yet — see docs/plan.md"
 ```haskell
 module Main (main) where
 
-import Munux (banner)
+import Munix (banner)
 
 main :: IO ()
 main = putTextLn banner   -- relude's Text-aware putStrLn (implicit Prelude)
@@ -242,7 +242,7 @@ result-*
 nix develop          # first run downloads GHC 9.10.3 + tools; be patient
 # now inside the dev shell:
 cabal build          # compiles the library + executable
-cabal run munux      # prints the banner
+cabal run munix      # prints the banner
 ormolu --mode check $(find src app -name '*.hs')   # formatting
 hlint src app        # linting
 ```
@@ -254,9 +254,9 @@ nix run .            # should print the banner
 ```
 
 - [ ] `nix develop` drops you into a shell with `ghc`, `cabal`, `haskell-language-server`, `ormolu`, `hlint`, `ghcid`.
-- [ ] `cabal run munux` prints the banner.
+- [ ] `cabal run munix` prints the banner.
 - [ ] `nix run .` prints the banner.
-- [ ] Open `src/Munux.hs` in your editor and confirm **LSP** works (hover, types).
+- [ ] Open `src/Munix.hs` in your editor and confirm **LSP** works (hover, types).
 
 > **Checkpoint 0:** `nix run .` prints the banner and your editor shows types on
 > hover. The machine works. Commit it.
@@ -274,7 +274,7 @@ syscalls-as-pure-functions returning `Either Error`.
 
 ### Step 1.1 — Model the data
 
-Create `src/Munux/Kernel.hs` (add `Munux.Kernel` to `exposed-modules`). Define,
+Create `src/Munix/Kernel.hs` (add `Munix.Kernel` to `exposed-modules`). Define,
 roughly:
 
 ```haskell
@@ -323,15 +323,15 @@ writeFile' :: Path -> ByteString -> Kernel -> Either Errno Kernel
 
 Set up an hspec + **smallcheck** test-suite (D7 — smallcheck checks *all* values
 up to a small depth, so counterexamples are minimal and deterministic; a great
-fit for small OS state spaces). Add to `munux.cabal`:
+fit for small OS state spaces). Add to `munix.cabal`:
 
 ```cabal
-test-suite munux-test
+test-suite munix-test
   import:         common-extensions, common-options
   type:           exitcode-stdio-1.0
   hs-source-dirs: test
   main-is:        Main.hs
-  build-depends:  munux, hspec, hspec-smallcheck, smallcheck
+  build-depends:  munix, hspec, hspec-smallcheck, smallcheck
 ```
 
 To let smallcheck enumerate your types, give them `Serial` instances. Derive via
@@ -368,7 +368,7 @@ Run with `cabal test`. If the enumeration explodes, cap the depth
 randomness.
 
 > **Checkpoint 1:** `cabal test` is green, and in `ghci` (`cabal repl`) you can
-> `readFile' (Path ["etc","hostname"]) bootKernel` and get `Right "munux\n"`.
+> `readFile' (Path ["etc","hostname"]) bootKernel` and get `Right "munix\n"`.
 > The pure core exists. Commit.
 
 **Decision to record (D6):** how paths and directories are modeled. The flat
@@ -391,7 +391,7 @@ thing Phase A replaces. Record the switch as D6 in decisions.md.
 
 ### Step 2.1 — The syscall GADT
 
-Add `operational` to `build-depends`. In `src/Munux/Syscall.hs`:
+Add `operational` to `build-depends`. In `src/Munix/Syscall.hs`:
 
 ```haskell
 data Syscall a where
@@ -441,7 +441,7 @@ Each interpreter walks the program with `viewT`/`view` from `operational`,
 matching on the `Syscall` GADT and dispatching to the M1 transition functions.
 
 > **Checkpoint 2:** the *same* `catHostname` value, run through `runPure` gives
-> `Right ("munux\n", _)`, and through `runTrace` also yields a log like
+> `Right ("munix\n", _)`, and through `runTrace` also yields a log like
 > `["Read /etc/hostname"]`. One program, many interpreters — commit.
 
 ---
@@ -639,7 +639,7 @@ under the **IO interpreter**, and lets you type commands at a real prompt.
 **Concepts:** the driver loop, the IO interpreter driving real terminal IO,
 `nix run` launching a tiny OS you can talk to.
 
-The real `munux` binary's own flags (e.g. `--boot-script FILE`, `--quiet`) are
+The real `munix` binary's own flags (e.g. `--boot-script FILE`, `--quiet`) are
 parsed here with `optparse-applicative` in `app/Main.hs` — its normal, `IO`-side
 use, distinct from the in-model argv parsing of M8.
 
@@ -647,11 +647,11 @@ use, distinct from the in-model argv parsing of M8.
 
 ```
 $ nix run .
-munux> ls /
+munix> ls /
 etc  tmp
-munux> cat /etc/hostname
-munux
-munux> echo hi | cat
+munix> cat /etc/hostname
+munix
+munix> echo hi | cat
 hi
 ```
 

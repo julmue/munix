@@ -1,6 +1,6 @@
 # Design decisions
 
-A running log of the architectural choices behind **munux** (a model of Linux in
+A running log of the architectural choices behind **munix** (a model of Linux in
 Haskell). Each entry records *what* we decided and *why*, so the reasoning isn't
 lost. Newest decisions at the bottom.
 
@@ -178,7 +178,7 @@ processes; threads need a memory model that does not yet exist.
   bounded `series`). Cap depth if enumeration explodes rather than adding
   randomness.
 - **optparse-applicative** for command-line parsing, in **two roles**: (1) the
-  real `munux` binary's flags in `app/Main.hs` (normal `IO` use, M10); (2)
+  real `munix` binary's flags in `app/Main.hs` (normal `IO` use, M10); (2)
   *in-model* argv parsing for userland binaries (`ls -l`, `cat`) run **purely**
   via `execParserPure` (M8). Shell-line splitting (`|`, `>`, `<`) is *not* its
   job — that's hand-written shell grammar in M9.

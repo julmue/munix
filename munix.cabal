@@ -1,5 +1,5 @@
 cabal-version: 3.4
-name: munux
+name: munix
 version: 0.1.0.0
 synopsis: A model of Linux, built in Haskell
 build-type: Simple
@@ -38,22 +38,22 @@ library
   import: common-extensions, common-options
   hs-source-dirs: src
   exposed-modules: 
-    Munux
-    Munux.Kernel
+    Munix
+    Munix.Kernel
 
-executable munux
+executable munix
   import: common-extensions, common-options
   hs-source-dirs: app
   main-is: Main.hs
-  build-depends: munux
+  build-depends: munix
 
-test-suite munux-test
+test-suite munix-test
   import: common-extensions, common-options
   type: exitcode-stdio-1.0
   hs-source-dirs: test
   main-is: Main.hs
   build-depends:
-      munux
+      munix
     , bytestring
     , hspec
     , hspec-smallcheck

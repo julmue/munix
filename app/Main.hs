@@ -1,6 +1,6 @@
 module Main (main) where
 
-import Munux (banner)
+import Munix (banner)
 
 main :: IO ()
 main = putTextLn banner

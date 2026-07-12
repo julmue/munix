@@ -5,7 +5,7 @@ build:
   cabal build
 
 run:
-  cabal run munux
+  cabal run munix
 
 test:
   cabal test
