@@ -1,18 +1,9 @@
 module Munix.Kernel where
 
-import Data.Map qualified as Map
-import Optics.Core
 import Control.Monad (foldM)
-
--- e.g. Path ["etc", "hostname"]
-type Path :: Type
-newtype Path = Path [Text] deriving (Show, Ord, Eq)
-
--- Inode number
--- A file's real identity (ls -i)
--- The inumber is the key and not part of the file
-type Ino :: Type
-type Ino = Int
+import Data.Map qualified as Map
+import Munix.Base
+import Optics.Core
 
 -- The file itself minus its name
 -- _The_ central abstraction of Unix: A file and its name are seprate things
@@ -41,16 +32,6 @@ addPathToTree path ino = over #tree (Map.insert path ino)
 
 addInoToInodes :: Ino -> Inode -> Kernel -> Kernel
 addInoToInodes ino inode = over #inodes (Map.insert ino inode)
-
--- Error Number
--- Kernel integer code identifying the specific error
--- The names "ENONET", ... are just defined constants in <errno.h>
-type Errno :: Type
-data Errno
-  = ENOENT -- Error NO ENTry: "No such file or directory"
-  | EEXIST -- Error, EXISTs: "File exists"
-  | EISDIR -- Error, IS DIRectory: "Is a directory"
-  deriving (Generic, Show, Ord, Eq)
 
 mxFileExists :: Path -> Kernel -> Bool
 mxFileExists path kernel = Map.member path (kernel ^. #tree)

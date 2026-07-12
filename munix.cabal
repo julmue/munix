@@ -39,10 +39,12 @@ common common-options
 library
   import: common-extensions, common-options
   hs-source-dirs: src
-  exposed-modules: 
+  exposed-modules:
     Munix
+    Munix.Base
     Munix.Kernel
     Munix.Syscall
+    Munix.Interpreter
 
 executable munix
   import: common-extensions, common-options

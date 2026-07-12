@@ -8,6 +8,7 @@ module Main (main) where
 import Data.ByteString.Char8 qualified as BS
 import Data.Text qualified as T
 import Munix.Kernel
+import Munix.Types
 import Test.Hspec (Spec, describe, hspec, it)
 import Test.Hspec.SmallCheck (property)
 import Test.SmallCheck (changeDepth)
