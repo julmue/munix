@@ -47,5 +47,16 @@ executable munux
   main-is: Main.hs
   build-depends: munux
 
+test-suite munux-test
+  import: common-extensions, common-options
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  build-depends:
+      munux
+    , bytestring
+    , hspec
+    , hspec-smallcheck
+    , smallcheck
 
 
