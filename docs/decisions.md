@@ -205,6 +205,128 @@ plan.md.
 
 ---
 
+## D8 — Syscall error contract: errno is an in-band result value
+
+**Decision:** A fallible syscall reports failure **in its own result type** as
+`Either Errno`, not by aborting the program. Total syscalls (e.g. `Getpid`)
+return a bare value. Consequently the **interpreter is total** — it always
+returns `(a, Kernel)`, with no outer `Either Errno`.
+
+```haskell
+data Syscall a where
+  Open  :: Path -> Syscall (Either Errno Fd)
+  Read  :: Path -> Syscall (Either Errno ByteString)
+  Write :: Path -> ByteString -> Syscall (Either Errno ())
+  Getpid ::                      Syscall Pid              -- total: no Either
+
+runPure  :: Prog a -> Kernel -> (a, Kernel)              -- no outer Either
+runTrace :: Prog a -> Kernel -> ([Text], (a, Kernel))
+```
+
+**Why:**
+- **Faithful to Unix.** A real syscall returning `ENOENT` does not kill the
+  process; it returns an error code the program *observes and branches on*
+  (`if (fd < 0) …`). Modeling the error as a `Left` the continuation receives
+  reproduces exactly that — the program decides what to do.
+- **The motivating bug.** With `Read :: Path -> Syscall ByteString` there is no
+  channel for failure, so an interpreter must invent a result (`k ""`). That
+  makes **"file not found" indistinguishable from "read an empty file"** — a
+  semantic collapse. `Either Errno` in the result removes the ambiguity.
+- **Prerequisite for permissions (M7).** `EACCES` from a permission check needs
+  somewhere to go. With bare results it has none; with result-`Either` it simply
+  joins `ENOENT` as another `Left`. This decision unblocks M7 rather than
+  deferring the problem to it.
+- **Puts error *rendering* in userland, where Unix keeps it.** The kernel/
+  interpreter returns an `Errno` value; turning it into `"cat: /x: No such file
+  or directory"` is `strerror(3)`/`perror(3)` — a **userland** concern. So a
+  `renderErrno :: Errno -> Text` helper lives with the M8 binaries, not in the
+  interpreter, and the IO interpreter no longer prints errors itself.
+
+**Two distinct notions of failure, kept separate:**
+- **Syscall error** (this decision) — an in-band `Either Errno` the *program*
+  sees. The normal case.
+- **Kernel panic** — a genuine "can't happen" (corrupt fd table). Deliberately
+  **not** modeled as the old outer `Either`; if ever needed it gets its own
+  representation (a `Panic` type or bottom), so we never carry an `Either Errno`
+  that is always `Right`.
+
+**Considered and rejected:** keeping the interpreter's **outer `Either Errno`**
+(short-circuit the whole program on any error). Rejected because it conflates
+"this syscall failed" with "the program cannot continue" — real programs recover
+from `ENOENT` constantly — and because an always-`Right` outer `Either` is
+misleading noise once errors are in-band.
+
+**Applies from:** M2 (GADT results + total interpreters). Fallible syscalls
+added in M3–M7 (`Wait`→`ECHILD`, `Exec`→`ENOENT`, fd ops→`EBADF`,
+`Setuid`→`EPERM`, permission checks→`EACCES`) each carry `Either Errno` by this
+rule; `renderErrno` arrives with the M8 userland binaries.
+
+---
+
+## D9 — One interpreter (State + Writer via mtl); the rest are projections
+
+**Decision:** Collapse the per-monad, hand-written interpreters into a **single**
+interpreter. Every syscall's meaning lives in one `handle`, written in the most
+general monad that carries what we need — **State** threads the kernel, **Writer**
+accumulates the syscall trace — and `operational`'s `interpretWithMonad` walks the
+program so we never hand-write the `view`/`:>>=` recursion again. The concrete
+runners are projections of it.
+
+```haskell
+handle  :: (MonadState Kernel m, MonadWriter [Text] m) => Syscall a -> m a
+runProg :: Prog a -> Kernel -> (a, Kernel, [Text])   -- the one real interpreter
+runPure :: Prog a -> Kernel -> (a, Kernel)           -- = runProg, trace discarded
+```
+
+- `runProg` runs `handle` in `WriterT [Text] (State Kernel)`; it returns the
+  result, the final kernel, **and** the trace (a free `strace`).
+- `runPure` is `runProg` with the trace dropped — the property-test view.
+- **`runIO` is deleted.** It was `runPure` in a monad whose `IO` it never used —
+  redundant until a syscall needs a genuine real-world effect. It returns the day
+  such a syscall exists (as `WriterT [Text] (StateT Kernel IO)` or similar), not
+  before.
+
+**Why:**
+- The old `runPure`/`runIO`/`runTrace` differed *only* by target monad and were
+  otherwise the same walk over the same four constructors. Writing it three times
+  was duplication, not insight; adding a syscall meant editing three places.
+- `runPure` and the trace are not independent: pure *is* trace-with-the-log-thrown-away.
+  Deriving one from the other makes them agree **by construction** — they can
+  never drift.
+- One handler, one place to add a syscall.
+
+**This does NOT reverse D2.** D2 rejected mtl for *representing programs* —
+programs stay inert `operational` `Program` **data**, still inspectable, still
+yielding many interpreters. mtl here structures only the **interpreter's target
+monad** (`MonadState`/`MonadWriter` constraints on `handle`). "Program as data"
+and "one program, many interpreters" are both intact; we just *generate* those
+interpreters from one handler instead of transcribing each by hand.
+
+**Trace is call-only; rendering stays in userland (D8).** The trace logs the call
+and its path (`"Read /etc/hostname"`, matching the M2 checkpoint) via
+`renderSyscall`/`renderPath`. It deliberately does **not** render results or turn
+`Errno` into prose — that is `renderErrno`'s job in M8 userland (D8). (`show Errno`
+already yields the symbolic `ENOENT` if a fuller trace is ever wanted.)
+
+**Costs (accepted):**
+- `runPure` allocates a `[Text]` trace it discards — negligible at this model's
+  scale; re-split the interpreters only if a profile ever shows it (it won't at M2
+  sizes).
+- "Pure" now conceptually depends on the tracing interpreter — a one-line comment
+  settles the double-take.
+- `WriterT` over `[Text]` has the classic left-nested-append caveat; we use
+  `Control.Monad.Writer.Strict` and would move to a difference list / `Seq` only
+  if traces ever get long.
+
+**Supersedes:** the three-interpreter sketch in D8 / plan M2 (`runPure`, `runIO`,
+`runTrace` as separate hand-written walkers). `runTrace`'s old
+`([Text], (a, Kernel))` shape is absorbed into `runProg`'s `(a, Kernel, [Text])`.
+
+**Applies from:** M2. **Plan sync:** plan.md M2 (Step 2.3 interpreters) still
+describes the three separate walkers and needs updating to match.
+
+---
+
 ## Open decisions
 
 - **D5 — scheduling/stepping model** (deterministic single-step vs. round-robin).

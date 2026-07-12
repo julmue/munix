@@ -395,14 +395,23 @@ Add `operational` to `build-depends`. In `src/Munix/Syscall.hs`:
 
 ```haskell
 data Syscall a where
-  Open  :: Path -> Syscall Fd            -- (Fd comes properly in M4; stub for now)
-  Read  :: Path -> Syscall ByteString
-  Write :: Path -> ByteString -> Syscall ()
-  Create:: Path -> ByteString -> Syscall ()
+  Open  :: Path -> Syscall (Either Errno Fd)   -- (Fd comes properly in M4; stub for now)
+  Read  :: Path -> Syscall (Either Errno ByteString)
+  Write :: Path -> ByteString -> Syscall (Either Errno ())
+  Create:: Path -> ByteString -> Syscall (Either Errno ())
 ```
 
 Each constructor declares its **own result type** — that's what a plain sum type
 can't do, and why we need the GADT (see D2).
+
+**Errors are in-band result values, not interpreter short-circuits (D8).** A
+fallible syscall carries `Either Errno` in its *result*, so a `Left` is handed
+back to the program (which branches on it, like `if (fd < 0) …` in C) rather
+than aborting the whole program. This is why `Read`'s result is `Either Errno
+ByteString` and not a bare `ByteString`: a bare result forces an interpreter to
+invent bytes on failure (`k ""`), collapsing "file not found" into "empty file."
+A total syscall (`Getpid`, M3) keeps a bare result — only fallible ones get the
+`Either`.
 
 ### Step 2.2 — Programs as data
 
@@ -428,21 +437,31 @@ Write at least two, ideally three. Same `Prog`, different meanings:
 
 ```haskell
 -- Pure: run against Kernel state, for tests. No IO.
-runPure  :: Prog a -> Kernel -> Either Errno (a, Kernel)
+runPure  :: Prog a -> Kernel -> (a, Kernel)
 
 -- IO: actually print/act, for the sim.
 runIO    :: Prog a -> StateT Kernel IO a
 
 -- Tracing: log every syscall as it runs (free `strace`).
-runTrace :: Prog a -> Kernel -> ([String], Either Errno (a, Kernel))
+runTrace :: Prog a -> Kernel -> ([Text], (a, Kernel))
 ```
 
 Each interpreter walks the program with `viewT`/`view` from `operational`,
 matching on the `Syscall` GADT and dispatching to the M1 transition functions.
 
-> **Checkpoint 2:** the *same* `catHostname` value, run through `runPure` gives
-> `Right ("munix\n", _)`, and through `runTrace` also yields a log like
-> `["Read /etc/hostname"]`. One program, many interpreters — commit.
+**No outer `Either Errno` on the interpreters (D8).** Because errors now ride in
+the *syscall results*, the interpreter never fails as a whole — it always
+returns `(a, Kernel)`. The M1 functions' `Either Errno` flows straight into the
+result the continuation receives (e.g. `gets (mxReadFile path)` *is* the `Read`
+result), so there's nothing to invent and nothing to short-circuit. Rendering an
+`Errno` into a human message is deliberately left to userland (M8), not done
+here.
+
+> **Checkpoint 2:** the *same* `catHostname :: Prog (Either Errno ByteString)`
+> value, run through `runPure` gives `(Right "munix\n", _)` — the `Right` is
+> *inside* the program's value now, not an interpreter verdict — and through
+> `runTrace` also yields a log like `["Read /etc/hostname"]`. One program, many
+> interpreters — commit.
 
 ---
 
@@ -472,8 +491,16 @@ data Process = Process
 ```
 
 New syscalls to add to the GADT: `Fork :: Syscall Pid`, `Exec :: ... -> Syscall
-a` (swap `procProg` — "replace the process image"), `Exit :: ExitCode -> Syscall
-a`, `Wait :: Syscall (Pid, ExitCode)`, and `Getpid :: Syscall Pid`.
+(Either Errno a)` (swap `procProg` — "replace the process image"; fails
+`ENOENT`), `Exit :: ExitCode -> Syscall a`, `Wait :: Syscall (Either Errno (Pid,
+ExitCode))` (fails `ECHILD` when there are no children), and `Getpid :: Syscall
+Pid`.
+
+Follow the D8 rule when adding these: **fallible syscalls carry `Either Errno`**
+(`Wait`→`ECHILD`, `Exec`→`ENOENT`), while **total ones stay bare** — `Getpid`
+and, in our model, `Fork` never fail, so they return plain results. `Exit` never
+returns to its caller at all, so its result type is irrelevant (the interpreter
+handles it specially, not via the continuation).
 
 **The full lifecycle is the point.** Model the whole `fork → exec → wait → exit`
 cycle, not just the pieces:
@@ -571,6 +598,11 @@ interpreter, root bypass.
 Extend `Inode` with `inodeOwner :: Uid`, `inodeGroup :: Gid`, `inodeMode ::
 Mode`. Add the check to `Read`/`Write`/`Open`. New errno: `EACCES`.
 
+No new machinery is needed to *report* it: by D8 those syscalls already return
+`Either Errno`, so a failed permission check just yields `Left EACCES` alongside
+the existing `Left ENOENT`. (This is the payoff of making the error contract
+in-band back in M2 — permissions slot in without reshaping any signatures.)
+
 **Verify:** "a process without read permission gets `EACCES`"; "root bypasses
 the check"; "chmod changes what's permitted".
 
@@ -589,6 +621,16 @@ directly). A registry maps a name to a program.
 argv, **env**, exit codes, and how `exec` finds a binary via **`$PATH`**.
 
 Shapes: `type Binary = [Text] -> Prog ExitCode`; a registry `Map Text Binary`.
+
+**Binaries branch on syscall errors (D8), and error *rendering* lives here.**
+Because a fallible syscall returns `Either Errno` (D8), a binary handles failure
+itself: `cat` on a `Read` that returns `Left ENOENT` writes `cat: /x: No such
+file or directory` to stderr (fd 2) and returns a non-zero `ExitCode`; on `Right
+bs` it writes the bytes and exits 0. That is real `cat`. This is where a
+`renderErrno :: Errno -> Text` helper belongs — it is `strerror(3)`/`perror(3)`,
+a **userland** concern, *not* something the kernel or the interpreter does. (Do
+not print errors inside the IO interpreter; hand the `Either` to the program and
+let the program decide.)
 
 **Parse argv with optparse-applicative (D7).** Even inside the model, each binary
 should parse its `[Text]` argv with an `optparse-applicative` `Parser`, run
