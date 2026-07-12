@@ -467,63 +467,223 @@ here.
 
 # Milestone 3 — Processes
 
-**Goal:** introduce PIDs and a process table; model `fork`/`exec`/`exit` as
-state transitions. Programs now run *as* a process.
+**Goal:** introduce PIDs and a process table; model `fork`/`exec`/`exit`/`wait`
+as **state transitions on the process table**. Programs now run *as* a process.
 
-**Concepts:** process table, PIDs, process state, the init process (pid 1).
+**Concepts:** process table, PIDs, process state, the init process (pid 1),
+orphan reparenting, cwd & relative paths.
 
-Shapes to define:
+## Where everything lives (read this first)
 
-```haskell
-type Pid = Int
-data ProcState = Running | Zombie ExitCode
-data Process = Process
-  { procPid    :: Pid
-  , procPpid   :: Pid              -- parent (for reaping & reparenting)
-  , procProg   :: Prog ()          -- what it's executing
-  , procState  :: ProcState
-  , procCwd    :: Path             -- current working directory (see below)
-  , procEnv    :: Map Text Text    -- environment; inherited across fork/exec
-  }
--- extend Kernel:
---   , kernelProcs :: Map Pid Process
---   , kernelNextPid :: Pid
+The M2→M3 refactor split the core into four modules with a **one-way** import
+graph. M3 slots into it cleanly — *each new piece has exactly one home*:
+
+```
+Munix.Base ──────────▶ Munix.Syscall ─────┐
+   (leaf types)                            │
+        ▲                                  ▼
+        └──── Munix.Kernel ◀── Munix.Process
+                    ▲                      │
+                    └── Munix.Interpreter ◀┘
 ```
 
-New syscalls to add to the GADT: `Fork :: Syscall Pid`, `Exec :: ... -> Syscall
-(Either Errno a)` (swap `procProg` — "replace the process image"; fails
-`ENOENT`), `Exit :: ExitCode -> Syscall a`, `Wait :: Syscall (Either Errno (Pid,
-ExitCode))` (fails `ECHILD` when there are no children), and `Getpid :: Syscall
-Pid`.
+| What you add | Module | Why there |
+|---|---|---|
+| `Pid` | `Munix.Base` | a leaf type, like `Ino`/`Fd`; depends on nothing |
+| `ExitCode` | *(reuse relude's)* | `System.Exit.ExitCode` is re-exported by relude — don't redefine it |
+| `ProcState`, `Process` | **`Munix.Process`** *(new module)* | `Process` holds a `Prog ()`, so it must import `Munix.Syscall`; that's exactly why it can't live in `Munix.Kernel` |
+| `procs`/`nextPid`/`current` fields on `Kernel`; the `mx*` process transitions | `Munix.Kernel` | the process table *is* kernel state; transitions stay pure here, next to `mxCreateFile` |
+| `Fork`/`Exec`/`Exit`/`Wait`/`Getpid`/`Chdir` constructors; their `renderSyscall` cases; the `sys` smart-constructors | `Munix.Syscall` | the syscall vocabulary and its renderer |
+| dispatch of the new syscalls | `Munix.Interpreter` | the only module that sees *both* `Syscall` and `Kernel` |
 
-Follow the D8 rule when adding these: **fallible syscalls carry `Either Errno`**
-(`Wait`→`ECHILD`, `Exec`→`ENOENT`), while **total ones stay bare** — `Getpid`
-and, in our model, `Fork` never fail, so they return plain results. `Exit` never
-returns to its caller at all, so its result type is irrelevant (the interpreter
-handles it specially, not via the continuation).
+**This milestone is where the refactor pays off.** `Munix.Kernel` now imports
+`Munix.Process` (for the `procs` field), and that is only legal because
+`Process → Syscall → Base` no longer loops back to `Kernel`. Record the split
+itself as **D10** in `decisions.md` (the cycle-break is the rationale) before you
+build on it.
+
+### Step 3.1 — `Pid` (in `Munix.Base`)
+
+```haskell
+type Pid :: Type
+type Pid = Int
+```
+
+For exit codes, **reuse the standard `ExitCode`** (`ExitSuccess | ExitFailure
+Int`, which relude re-exports from `System.Exit`) rather than rolling your own —
+userland binaries (M8) and `main` (M10) will want the standard type anyway.
+
+### Step 3.2 — the `Process` type (new module `Munix.Process`)
+
+Add `Munix.Process` to `exposed-modules`. It imports `Munix.Base` (for `Pid`,
+`Path`) and `Munix.Syscall` (for `Prog`):
+
+```haskell
+data ProcState = Running | Zombie ExitCode
+  deriving (Generic, Show, Eq)
+
+data Process = Process
+  { pid   :: Pid
+  , ppid  :: Pid               -- parent (for reaping & reparenting)
+  , prog  :: Prog ()           -- what it's executing
+  , state :: ProcState
+  , cwd   :: Path              -- current working directory (see 3.6)
+  , env   :: Map Text Text     -- environment; inherited across fork/exec
+  }
+```
+
+Field names are **unprefixed** to match the house style (`NoFieldSelectors` +
+`OverloadedRecordDot`, M0): read them as `p.pid`, `p.cwd`. `DuplicateRecordFields`
+lets `pid` coexist with any other record that later wants a `pid` field.
+
+> **Gotcha — `Process` can't fully derive `Eq`/`Show`.** `Prog ()` is a
+> program (a function-like value), so it has no `Eq`/`Show`. Either derive
+> nothing on `Process`, or hand-write a `Show` that elides `prog`. This is the
+> first core type you can't compare structurally — write your 3.7 tests to assert
+> on the *observable* fields (`pid`, `ppid`, `state`, `cwd`, `env`), never the
+> whole record.
+
+### Step 3.3 — extend `Kernel` and add the transitions (`Munix.Kernel`)
+
+Extend the record. `Munix.Kernel` now imports `Munix.Process` (for `Process`)
+and `Munix.Syscall` (for `Prog`, named by `fork`/`exec`):
+
+```haskell
+data Kernel = Kernel
+  { inodes  :: Map Ino Inode
+  , tree    :: Map Path Ino
+  , nextIno :: Ino
+  , procs   :: Map Pid Process   -- NEW: the process table
+  , nextPid :: Pid               -- NEW: monotonic pid counter
+  , current :: Pid               -- NEW: who is running now (see 3.5 / D5)
+  }
+```
+
+Seed **init as pid 1** in `bootKernel` (state `Running`, `ppid` 1, `cwd`
+`Path []`) — it's the process every orphan reparents to, and `current`'s initial
+value.
+
+Write the process transitions as **pure functions** in the `mx*` style. They take
+the **acting pid explicitly**, so the pure core stays independent of *how* a
+process gets scheduled (that's D5):
+
+```haskell
+mxFork  :: Pid -> Kernel -> (Pid, Kernel)                        -- child copies cwd/env/prog; ppid = parent
+mxExec  :: Pid -> Prog () -> Kernel -> Either Errno Kernel       -- replace the acting proc's `prog`
+mxExit  :: Pid -> ExitCode -> Kernel -> Kernel                   -- mark Zombie; reparent its children to pid 1
+mxWait  :: Pid -> Kernel -> Either Errno (Pid, ExitCode, Kernel) -- reap one Zombie child; ECHILD if none
+mxChdir :: Pid -> Path -> Kernel -> Either Errno Kernel          -- set the acting proc's cwd
+```
 
 **The full lifecycle is the point.** Model the whole `fork → exec → wait → exit`
 cycle, not just the pieces:
-- **`wait`/reaping** — a parent `wait`s on a `Zombie` child, collects its exit
-  code, and *removes* it from the table. A zombie no one reaps must stay a
-  zombie (that's the teaching point).
-- **Orphan reparenting** — when a parent exits with live children, reparent them
-  to **init (pid 1)**, so init can reap them. This is why init is special.
+- **`wait`/reaping** — `mxWait` finds a child in state `Zombie`, returns its exit
+  code, and *removes* it from `procs`. A zombie no one reaps must stay a zombie
+  (that's the teaching point — don't auto-clean them).
+- **Orphan reparenting** — `mxExit` on a process with live children must set each
+  surviving child's `ppid` to `1` as it marks the exiter a `Zombie`, so init can
+  reap them. This is why init is special.
 
-**cwd & relative paths.** `procCwd` makes relative path resolution real: an
-absolute path (`/etc/hostname`) resolves from the root; a relative one
-(`etc/hostname`) resolves from the process's cwd. Add a `chdir` syscall — this
-is what the shell's `cd` will call in M9.
+> `mxExec`'s `ENOENT` branch is a placeholder in M3 — there's nothing to look up
+> yet, so exec always succeeds. It becomes real in M8, when `exec` resolves a name
+> via `$PATH`. Keep the `Either Errno` result *now* so the signature never changes
+> (D8).
 
-**Verify:** "fork increments the process count and the child gets a fresh pid
-and `procPpid` = parent"; "child inherits parent's cwd + env"; "`wait` on a
-zombie returns its exit code and shrinks the table by one"; "a child orphaned by
-its parent's exit is reparented to pid 1". Plus a REPL demo booting `init` as
-pid 1.
+### Step 3.4 — the new syscalls (`Munix.Syscall`)
+
+Add constructors to the GADT, following the **D8 rule** — fallible ones carry
+`Either Errno`, total ones stay bare:
+
+```haskell
+Getpid ::             Syscall Pid                            -- total
+Fork   ::             Syscall Pid                            -- total (never fails in our model)
+Chdir  :: Path     -> Syscall (Either Errno ())             -- fallible: ENOENT
+Wait   ::             Syscall (Either Errno (Pid, ExitCode)) -- fallible: ECHILD
+Exec   :: Prog ()  -> Syscall (Either Errno ())             -- fallible: ENOENT (see 3.3)
+Exit   :: ExitCode -> Syscall a                             -- never returns to caller
+```
+
+Two constructors return **abnormally**, and the interpreter (3.5) — not the
+program's continuation — handles them:
+- `Exit` never comes back at all; its result type `a` is a free variable
+  precisely because no value is ever handed to the caller.
+- `Exec` on **success** doesn't return either (the new image runs instead); only
+  its **failure** (`Left ENOENT`) flows back. Model success as "install the new
+  `prog`, discard the current continuation."
+
+Because these constructors reach only `Pid` / `ExitCode` / `Prog` — all in
+`Munix.Base`, relude, or `Munix.Syscall` itself — **`Munix.Syscall` still does not
+import `Munix.Kernel`.** The layering from the refactor holds.
+
+Extend `renderSyscall` with a case per new constructor; `-Wincomplete-patterns`
+will *make* you, which is the safety you want from a total renderer. Add the
+`sys` smart-constructors userland will call:
+
+```haskell
+getpid :: Prog Pid
+fork   :: Prog Pid
+exit   :: ExitCode -> Prog a
+wait   :: Prog (Either Errno (Pid, ExitCode))
+chdir  :: Path -> Prog (Either Errno ())
+-- each is just `sys (Constructor …)`
+```
+
+### Step 3.5 — interpret them (`Munix.Interpreter`)
+
+Extend `interpret` with a case per new syscall, dispatching to the 3.3
+transitions (again `-Wincomplete-patterns` forces completeness).
+
+**The crux: the interpreter must know the *acting* pid.** `Getpid`/`Fork`/`Exit`/
+`Wait`/`Chdir` all act on "the calling process," but the M2 interpreter has no
+such notion. Read it from `current` in the `Kernel` and thread it in:
+`gets (.current) >>= \me -> ... mxFork me`, etc.
+
+`Exit` and a successful `Exec` are the special cases — they must **not** run the
+syscall's continuation. `interpretWithMonad` always threads the continuation for
+you, so this is the point where you likely drop to `operational`'s `viewT`/`view`
+to walk the program stepwise and *choose* whether to continue. **That inspection
+seam is also where scheduling lives (D5):** advancing `current` to the next
+runnable process and stepping its `prog` one syscall at a time.
+
+### Step 3.6 — cwd & relative paths (`Munix.Kernel`)
+
+`cwd` makes relative resolution real. Add a resolver and route every path-taking
+syscall through it:
+
+```haskell
+resolve :: Pid -> Path -> Kernel -> Path   -- absolute Path passes through; relative is (proc's cwd) <> it
+```
+
+An absolute path (`/etc/hostname`) resolves from root; a relative one
+(`etc/hostname`) resolves from the acting process's `cwd`. `Chdir` is what the
+shell's `cd` calls in M9. (With the flat `Map Path Ino` from M1 this is
+list-concatenation for now; it gets principled once real directories land in
+Phase A / D6.)
+
+### Step 3.7 — verify (tests import `Munix.Kernel` + `Munix.Process`)
+
+Test the **pure transitions** directly — no interpreter needed. Assert on
+observable fields (see 3.2's gotcha), not whole `Process` values:
+- `mxFork`: child gets a fresh pid, `child.ppid == parent`, `procs` grows by one,
+  and the child inherits the parent's `cwd` + `env`.
+- `mxWait` on a `Zombie` child returns its exit code **and shrinks `procs` by
+  one**; `mxWait` with no children is `Left ECHILD`.
+- `mxExit` on a parent with live children reparents each survivor's `ppid` to `1`.
+- `resolve`: `etc/x` under `cwd = /home` gives `/home/etc/x`; an absolute
+  `/etc/x` is returned unchanged.
+
+Plus a REPL demo: `bootKernel.procs` has init at pid 1; fork a child; show the
+table.
+
+> **Checkpoint 3:** in `cabal repl` you can `mxFork 1 bootKernel`, see a pid-2
+> child with `ppid = 1`, `mxExit 2 ExitSuccess` it, then `mxWait 1` and get the
+> exit code back with the child gone from `procs`. The lifecycle closes. Commit.
 
 **Decision (D5):** scheduling/stepping model. Cooperative single-step vs.
-round-robin? For a testable model you likely want deterministic stepping — this
-is the seam where true concurrency (Phase C) will later plug in. Record it.
+round-robin? A `current :: Pid` field (3.5) plus a driver that picks the next
+runnable process and steps its `prog` one syscall at a time is the minimal,
+deterministic, testable choice — and it's the exact seam where true concurrency
+(Phase C) later plugs in. Record which you pick and why.
 
 ---
 

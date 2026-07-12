@@ -4,7 +4,14 @@
 -- point: both 'Munix.Syscall' and 'Munix.Kernel' import them, so neither has
 -- to import the other. Keeping the vocabulary here is what lets the process
 -- table (which puts a @Prog@ inside the @Kernel@) exist without an import cycle.
-module Munix.Base where
+module Munix.Base
+  ( Path (..),
+    renderPath,
+    Ino,
+    Fd,
+    Errno (..),
+  )
+where
 
 import Data.Text qualified as Text
 

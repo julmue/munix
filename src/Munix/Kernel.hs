@@ -1,4 +1,18 @@
-module Munix.Kernel where
+module Munix.Kernel
+  ( Inode (..),
+    Kernel (..),
+    getNextIno,
+    incrementNextIno,
+    addPathToTree,
+    addInoToInodes,
+    mxFileExists,
+    mxCreateFile,
+    mxReadFile,
+    mxWriteFile,
+    emptyKernel,
+    bootKernel,
+  )
+where
 
 import Control.Monad (foldM)
 import Data.Map qualified as Map

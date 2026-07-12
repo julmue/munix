@@ -2,13 +2,17 @@
 -- ('Munix.Syscall') to kernel *state* ('Munix.Kernel'), so it sits at the top
 -- of the module DAG and imports both. Keeping it separate is what lets
 -- 'Munix.Syscall' depend only on 'Munix.Types'.
-module Munix.Interpreter where
+module Munix.Interpreter
+  ( runProg,
+    runPure,
+  )
+where
 
 import Control.Monad.Operational (interpretWithMonad)
 import Control.Monad.Writer.Strict (MonadWriter, runWriterT, tell)
+import Munix.Base
 import Munix.Kernel
 import Munix.Syscall
-import Munix.Base
 
 interpret ::
   (MonadState Kernel m, MonadWriter [Text] m) =>
