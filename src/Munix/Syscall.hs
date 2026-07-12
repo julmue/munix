@@ -1,7 +1,6 @@
 module Munix.Syscall where
 
 import Control.Monad.Operational (Program, singleton)
-import Data.Text qualified as Text
 import Munix.Base
 
 -- the kernel/userspace contract
@@ -26,5 +25,3 @@ renderSyscall = \case
   Write path _ -> "Write " <> renderPath path
   Create path _ -> "Create " <> renderPath path
 
-renderPath :: Path -> Text
-renderPath (Path components) = "/" <> Text.intercalate "/" components

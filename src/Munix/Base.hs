@@ -6,9 +6,14 @@
 -- table (which puts a @Prog@ inside the @Kernel@) exist without an import cycle.
 module Munix.Base where
 
+import Data.Text qualified as Text
+
 -- e.g. Path ["etc", "hostname"]
 type Path :: Type
 newtype Path = Path [Text] deriving (Show, Ord, Eq)
+
+renderPath :: Path -> Text
+renderPath (Path components) = "/" <> Text.intercalate "/" components
 
 -- Inode number
 -- A file's real identity (ls -i)
